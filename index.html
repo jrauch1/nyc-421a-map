@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NYC 421-a 2026 Budget Extension Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── MAP ─────────────────────────────────────────── */
+    #map { flex: 1; height: 100vh; position: relative; }
+
+    .loading {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #fff;
+      padding: 18px 28px;
+      border-radius: 10px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.14);
+      font-size: 14px;
+      color: #64748b;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .loading::before {
+      content: '';
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #e2e8f0;
+      border-top-color: #e94560;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── SIDEBAR ─────────────────────────────────────── */
+    #sidebar {
+      width: 340px;
+      height: 100vh;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      box-shadow: -2px 0 16px rgba(0,0,0,0.08);
+      z-index: 1000;
+      overflow: hidden;
+    }
+
+    .sidebar-scroll { overflow-y: auto; flex: 1; }
+
+    /* header */
+    .sidebar-header {
+      background: #0f172a;
+      color: #fff;
+      padding: 18px 20px;
+      flex-shrink: 0;
+    }
+
+    .sidebar-header h1 {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: -0.2px;
+    }
+
+    .sidebar-header p {
+      font-size: 11.5px;
+      color: #94a3b8;
+      margin-top: 5px;
+      line-height: 1.5;
+    }
+
+    /* stats */
+    .stats {
+      background: #1e293b;
+      padding: 12px 0;
+      display: flex;
+      flex-shrink: 0;
+    }
+
+    .stat {
+      flex: 1;
+      text-align: center;
+      padding: 4px 8px;
+    }
+
+    .stat:not(:last-child) { border-right: 1px solid #334155; }
+
+    .stat-num {
+      font-size: 18px;
+      font-weight: 700;
+      color: #f8fafc;
+      line-height: 1;
+    }
+
+    .stat-label {
+      font-size: 10px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-top: 3px;
+    }
+
+    /* sections */
+    .section {
+      padding: 14px 18px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 10px;
+    }
+
+    /* filters */
+    .filter-group { margin-bottom: 10px; }
+    .filter-group:last-child { margin-bottom: 0; }
+
+    .filter-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      margin-bottom: 5px;
+    }
+
+    select {
+      width: 100%;
+      padding: 8px 28px 8px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #1e293b;
+      background: #fff;
+      cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%2394a3b8' d='M5 7L0 2h10z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+    }
+
+    select:focus { outline: none; border-color: #e94560; box-shadow: 0 0 0 2px rgba(233,69,96,0.15); }
+
+    /* candidate cards */
+    /* toggle */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .toggle-label {
+      font-size: 10px;
+      color: #64748b;
+      font-weight: 400;
+    }
+
+    .toggle {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+
+    .toggle input { opacity: 0; width: 0; height: 0; }
+
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      background: #e2e8f0;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .toggle-track::after {
+      content: '';
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 14px;
+      height: 14px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+
+    .toggle input:checked + .toggle-track { background: #dc2626; }
+    .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
+
+    .candidate-card {
+      background: #fff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 11px 13px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .candidate-card:hover {
+      border-color: #e94560;
+      box-shadow: 0 2px 8px rgba(233,69,96,0.12);
+    }
+
+    .candidate-card:last-child { margin-bottom: 0; }
+
+    .card-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 10px;
+      margin-bottom: 6px;
+    }
+
+    .tag-confirmed { background: #fef2f2; color: #dc2626; }
+    .tag-candidate { background: #eff6ff; color: #2563eb; }
+    .tag-context   { background: #f0fdf4; color: #16a34a; }
+
+    .card-address {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f172a;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+
+    .card-meta {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-meta-item {
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    .card-meta-item strong {
+      color: #1e293b;
+      font-weight: 600;
+    }
+
+    /* legend */
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 7px;
+      font-size: 12px;
+      color: #475569;
+    }
+
+    .legend-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+
+    .legend-ring {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 2px solid #94a3b8;
+      background: rgba(148,163,184,0.15);
+    }
+
+    /* law box */
+    .law-box {
+      background: #fafafa;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+
+    .law-box p {
+      font-size: 11.5px;
+      color: #475569;
+      line-height: 1.55;
+      margin: 0;
+    }
+
+    .law-box strong { color: #0f172a; }
+
+    .context p {
+      font-size: 12px;
+      color: #64748b;
+      line-height: 1.55;
+      margin-bottom: 8px;
+    }
+
+    .context p:last-child { margin-bottom: 0; }
+
+    /* footer */
+    .sidebar-footer {
+      padding: 10px 18px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      font-size: 11px;
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    .sidebar-footer a { color: #64748b; text-decoration: none; }
+    .sidebar-footer a:hover { text-decoration: underline; }
+
+    /* ── POPUPS ──────────────────────────────────────── */
+    .leaflet-popup-content-wrapper {
+      border-radius: 10px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.14);
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .leaflet-popup-content { margin: 0; min-width: 230px; max-width: 290px; }
+
+    .popup-header {
+      padding: 11px 14px 9px;
+    }
+
+    .popup-address {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f172a;
+      line-height: 1.3;
+      margin-bottom: 3px;
+    }
+
+    .popup-tag {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 10px;
+    }
+
+    .popup-body { padding: 10px 14px 12px; border-top: 1px solid #f1f5f9; }
+
+    .popup-units {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .popup-unit-box {
+      flex: 1;
+      background: #f8fafc;
+      border-radius: 6px;
+      padding: 7px 8px;
+      text-align: center;
+    }
+
+    .popup-unit-num {
+      font-size: 18px;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1;
+    }
+
+    .popup-unit-label {
+      font-size: 10px;
+      color: #94a3b8;
+      margin-top: 2px;
+      line-height: 1.2;
+    }
+
+    .popup-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      padding: 4px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .popup-row:last-child { border-bottom: none; }
+    .popup-row-label { color: #94a3b8; }
+    .popup-row-val { font-weight: 600; color: #1e293b; }
+
+    .popup-note {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.45;
+      background: #f8fafc;
+      border-radius: 5px;
+      padding: 6px 8px;
+    }
+
+    /* ── MOBILE ──────────────────────────────────────── */
+    @media (max-width: 720px) {
+      body { flex-direction: column; }
+
+      #sidebar {
+        width: 100%;
+        height: auto;
+        max-height: 48vh;
+        order: 2;
+        box-shadow: 0 -2px 16px rgba(0,0,0,0.08);
+      }
+
+      #map {
+        height: 52vh;
+        order: 1;
+        min-height: 52vh;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div id="map">
+  <div class="loading" id="loading">Loading projects…</div>
+</div>
+
+<div id="sidebar">
+  <div class="sidebar-header">
+    <h1>NYC 421-a: 2026 Budget Extension</h1>
+    <p>Projects potentially eligible under Part R of A10006 — the "large scale general development" provision signed May 2026</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-num" id="stat-context">—</div>
+      <div class="stat-label">LOI Projects</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num" id="stat-units">—</div>
+      <div class="stat-label">Total Units</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num" id="stat-candidates">2</div>
+      <div class="stat-label">2026 Candidates</div>
+    </div>
+  </div>
+
+  <div class="sidebar-scroll">
+
+    <!-- Key candidates -->
+    <div class="section">
+      <div class="toggle-row">
+        <div class="section-title" style="margin-bottom:0">2026 Budget Candidates</div>
+        <label class="toggle">
+          <input type="checkbox" id="toggleCandidates" checked />
+          <span class="toggle-track"></span>
+        </label>
+      </div>
+      <div class="toggle-label" style="margin-top:-6px;margin-bottom:10px;">Projects that may qualify under Part R — click to zoom</div>
+
+      <div class="candidate-card" onclick="zoomTo(40.717882,-73.965123,16)" id="card-riverring">
+        <div class="card-tag tag-confirmed">Confirmed</div>
+        <div class="card-address">105 River Street, Brooklyn</div>
+        <div class="card-meta">
+          <div class="card-meta-item"><strong>399</strong> units (120 affordable)</div>
+          <div class="card-meta-item">Option F</div>
+          <div class="card-meta-item">Commenced May 26, 2022</div>
+          <div class="card-meta-item" style="color:#dc2626"><strong>Anticipated Mar 2031</strong> — expected ~2033</div>
+        </div>
+      </div>
+
+      <div class="candidate-card" onclick="zoomTo(40.708028,-74.002413,16)" id="card-250water">
+        <div class="card-tag tag-candidate">Strong Candidate</div>
+        <div class="card-address">250 Water Street, Manhattan</div>
+        <div class="card-meta">
+          <div class="card-meta-item"><strong>399</strong> units (100 affordable)</div>
+          <div class="card-meta-item">Option E</div>
+          <div class="card-meta-item">Commenced May 12, 2022</div>
+          <div class="card-meta-item" style="color:#d97706"><strong>Anticipated Dec 2030</strong></div>
+        </div>
+      </div>
+
+      <div class="candidate-card" onclick="zoomTo(40.646264,-74.078893,15)" id="card-rivernorth">
+        <div class="card-tag tag-context">Context</div>
+        <div class="card-address">River North — St. George, Staten Island</div>
+        <div class="card-meta">
+          <div class="card-meta-item"><strong>673</strong> units across 2 buildings</div>
+          <div class="card-meta-item">Option B</div>
+          <div class="card-meta-item">Commenced Jun 6, 2022</div>
+          <div class="card-meta-item" style="color:#16a34a"><strong>Anticipated 2027</strong> — likely fine</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filters for LOI context layer -->
+    <div class="section">
+      <div class="section-title">LOI Context Layer</div>
+      <div class="filter-group">
+        <div class="filter-label">Borough</div>
+        <select id="fBorough">
+          <option value="">All Boroughs</option>
+          <option value="MANHATTAN">Manhattan</option>
+          <option value="BRONX">Bronx</option>
+          <option value="BROOKLYN">Brooklyn</option>
+          <option value="QUEENS">Queens</option>
+          <option value="STATEN ISLAND">Staten Island</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="section">
+      <div class="section-title">LOI Projects — Total Units</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#93c5fd"></span>1–50 units</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#3b82f6"></span>51–100 units</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#22c55e"></span>101–200 units</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span>201–500 units</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#dc2626"></span>500+ units</div>
+      <div style="border-top:1px solid #f1f5f9;margin:8px 0"></div>
+      <div class="section-title" style="margin-bottom:6px">2026 Candidates</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#dc2626;border:3px solid #0f172a;width:15px;height:15px"></span>Confirmed (River Ring)</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#2563eb;border:3px solid #0f172a;width:15px;height:15px"></span>Strong candidate (250 Water St)</div>
+      <div class="legend-item"><span class="legend-dot" style="background:#16a34a;border:3px solid #0f172a;width:15px;height:15px"></span>Context / River North SI</div>
+    </div>
+
+    <!-- Law box -->
+    <div class="section context">
+      <div class="section-title">Part R — A10006 Language</div>
+      <div class="law-box">
+        <p>Eligible if located on a parcel that was part of a tract for which a <strong>special permit for a large scale general development was approved via ULURP on or before June 15, 2022</strong>, and such tract contains a dwelling with <strong>commencement date after Dec 31, 2015 and on or before June 15, 2022</strong>, and complies with certain affordability options.</p>
+      </div>
+      <p class="context">The language does <strong>not</strong> name River Ring — it describes any LSGD project with a pre-June 2022 ULURP approval where construction had commenced before the 421-a expiration date. At least one other project (250 Water Street) appears to meet both criteria.</p>
+    </div>
+
+  </div>
+
+  <div class="sidebar-footer">
+    Data: <a href="https://data.cityofnewyork.us/Housing-Development/421-a-16-Affordable-New-York-Housing-Program-Compl/pq4c-wbq4" target="_blank">NYC HPD LOI Dataset</a>
+    &nbsp;·&nbsp; <a href="https://nyassembly.gov/leg/?default_fld=&fld=&bn=A10006&term=2025&Summary=Y&Text=Y" target="_blank">A10006 Part R</a>
+    &nbsp;·&nbsp; <a href="https://zap.planning.nyc.gov" target="_blank">NYC ZAP</a>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // ── Candidate projects (confirmed + strong candidates) ─────
+  const CANDIDATES = [
+    {
+      id: 'riverring',
+      lat: 40.717882, lng: -73.965123,
+      address: '105 River Street, Brooklyn',
+      borough: 'Brooklyn',
+      units: 399, affordable: 120,
+      option: 'Option F',
+      commenced: 'May 26, 2022',
+      anticipated: 'March 2031',
+      ulurp: 'Nov 2021',
+      status: 'confirmed',
+      color: '#dc2626',
+      note: 'River Ring (Two Trees). Won\'t complete until ~2033. Primary intended beneficiary of the 2026 budget provision.',
+    },
+    {
+      id: '250water',
+      lat: 40.708028, lng: -74.002413,
+      address: '250 Water Street, Manhattan',
+      borough: 'Manhattan',
+      units: 399, affordable: 100,
+      option: 'Option E',
+      commenced: 'May 12, 2022',
+      anticipated: 'Dec 2030',
+      ulurp: 'Dec 2021',
+      status: 'candidate',
+      color: '#2563eb',
+      note: 'City Council approved Dec 2021; "LD" (Large-scale Development) ULURP action; filed LOI for 2031 extension. Legal verification needed on LSGD classification.',
+    },
+    {
+      id: 'rivernorth-a',
+      lat: 40.645906, lng: -74.078629,
+      address: '8 Stuyvesant Place, Staten Island',
+      borough: 'Staten Island',
+      units: 280, affordable: 84,
+      option: 'Option B',
+      commenced: 'Jun 6, 2022',
+      anticipated: 'Jun 2027',
+      ulurp: 'May 2021',
+      status: 'context',
+      color: '#16a34a',
+      note: 'Part of River North LSGD (Richmond SI Owner LLC). Anticipated 2027 completion — likely to meet the 2031 deadline without the carve-out.',
+    },
+    {
+      id: 'rivernorth-b',
+      lat: 40.646622, lng: -74.079156,
+      address: '178 Richmond Terrace, Staten Island',
+      borough: 'Staten Island',
+      units: 393, affordable: 119,
+      option: 'Option B',
+      commenced: 'Jun 6, 2022',
+      anticipated: 'Jun 2027',
+      ulurp: 'May 2021',
+      status: 'context',
+      color: '#16a34a',
+      note: 'Part of River North LSGD. Anticipated 2027 completion.',
+    },
+  ];
+
+  const STATUS_LABELS = {
+    confirmed: 'Confirmed',
+    candidate: 'Strong Candidate',
+    context: 'Context',
+  };
+
+  const STATUS_TAG_COLORS = {
+    confirmed: { bg: '#fef2f2', text: '#dc2626' },
+    candidate: { bg: '#eff6ff', text: '#2563eb' },
+    context:   { bg: '#f0fdf4', text: '#16a34a' },
+  };
+
+  // ── Map init ─────────────────────────────────────────
+  const map = L.map('map', { zoomControl: false, attributionControl: false })
+    .setView([40.72, -73.98], 11);
+
+  L.control.zoom({ position: 'topleft' }).addTo(map);
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a>',
+    maxZoom: 19,
+  }).addTo(map);
+
+  L.control.attribution({ position: 'bottomleft' })
+    .addAttribution('Map © <a href="https://carto.com/">CARTO</a>')
+    .addTo(map);
+
+  const contextLayer    = L.layerGroup().addTo(map);
+  const candidateLayer  = L.layerGroup().addTo(map);
+
+  // ── Helpers ──────────────────────────────────────────
+  function fmtNum(n) {
+    return isNaN(n) ? '—' : n.toLocaleString();
+  }
+
+  function capitalize(s) {
+    if (!s) return '';
+    return s.charAt(0) + s.slice(1).toLowerCase();
+  }
+
+  function getContextColor(units) {
+    const u = parseInt(units) || 0;
+    if (u >= 500) return '#dc2626';
+    if (u >= 201) return '#f59e0b';
+    if (u >= 101) return '#22c55e';
+    if (u >= 51)  return '#3b82f6';
+    return '#93c5fd';
+  }
+
+  function getContextRadius(units) {
+    const u = parseInt(units) || 0;
+    if (u >= 500) return 7;
+    if (u >= 201) return 5;
+    if (u >= 101) return 4;
+    return 3;
+  }
+
+  // ── Zoom helper ──────────────────────────────────────
+  function zoomTo(lat, lng, zoom) {
+    map.setView([lat, lng], zoom, { animate: true });
+  }
+  window.zoomTo = zoomTo;
+
+  // ── Render candidate markers ─────────────────────────
+  function renderCandidates() {
+    candidateLayer.clearLayers();
+
+    CANDIDATES.forEach(c => {
+      const tc = STATUS_TAG_COLORS[c.status];
+      const pct = c.units > 0 ? Math.round((c.affordable / c.units) * 100) : 0;
+
+      const marker = L.circleMarker([c.lat, c.lng], {
+        radius: 14,
+        fillColor: c.color,
+        color: '#fff',
+        weight: 2.5,
+        opacity: 1,
+        fillOpacity: 0.92,
+        zIndexOffset: 1000,
+        pane: 'markerPane',
+      });
+
+      marker.bindPopup(
+        `<div class="popup-header" style="background:${c.color}14">
+          <div class="popup-address">${c.address}</div>
+          <span class="popup-tag" style="background:${tc.bg};color:${tc.text}">${STATUS_LABELS[c.status]}</span>
+        </div>
+        <div class="popup-body">
+          <div class="popup-units">
+            <div class="popup-unit-box">
+              <div class="popup-unit-num">${fmtNum(c.units)}</div>
+              <div class="popup-unit-label">Total Units</div>
+            </div>
+            <div class="popup-unit-box">
+              <div class="popup-unit-num" style="color:${c.color}">${fmtNum(c.affordable)}</div>
+              <div class="popup-unit-label">Affordable<br/>(${pct}%)</div>
+            </div>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Affordability</span>
+            <span class="popup-row-val">${c.option}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Commenced</span>
+            <span class="popup-row-val">${c.commenced}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">ULURP approved</span>
+            <span class="popup-row-val">${c.ulurp}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Anticipated</span>
+            <span class="popup-row-val">${c.anticipated}</span>
+          </div>
+          <div class="popup-note">${c.note}</div>
+        </div>`,
+        { maxWidth: 290 }
+      );
+
+      candidateLayer.addLayer(marker);
+    });
+  }
+
+  // ── Render context LOI markers ────────────────────────
+  let allProjects = [];
+
+  function renderContext() {
+    contextLayer.clearLayers();
+
+    const borough = document.getElementById('fBorough').value;
+
+    // Exclude candidate addresses from context layer
+    const candidateAddresses = new Set(CANDIDATES.map(c => c.address.split(',')[0].trim().toLowerCase()));
+
+    const filtered = allProjects.filter(p => {
+      const b = p.presumed_borough || p.reported_borough || '';
+      if (borough && b !== borough) return false;
+      const addr = (p.reported_property_addresses || '').split(',')[0].trim().toLowerCase();
+      if (candidateAddresses.has(addr)) return false;
+      return true;
+    });
+
+    let totalUnits = 0;
+
+    filtered.forEach(p => {
+      const lat = parseFloat(p.latitude);
+      const lng = parseFloat(p.longitude);
+      if (isNaN(lat) || isNaN(lng)) return;
+
+      const units = parseInt(p.reported_units) || 0;
+      totalUnits += units;
+
+      const marker = L.circleMarker([lat, lng], {
+        radius: getContextRadius(units),
+        fillColor: getContextColor(units),
+        color: '#fff',
+        weight: 1,
+        opacity: 1,
+        fillOpacity: 0.82,
+      });
+
+      const borough = capitalize(p.presumed_borough || p.reported_borough || '');
+      const affordable = parseInt(p.reported_affordale_units) || 0;
+
+      marker.bindPopup(
+        `<div class="popup-header" style="background:#f8fafc">
+          <div class="popup-address">${p.reported_property_addresses || '—'}</div>
+          <span class="popup-tag" style="background:#f1f5f9;color:#64748b">LOI — 2031 Extension</span>
+        </div>
+        <div class="popup-body">
+          <div class="popup-row">
+            <span class="popup-row-label">Borough</span>
+            <span class="popup-row-val">${borough}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Total Units</span>
+            <span class="popup-row-val">${fmtNum(units)}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Affordable Units</span>
+            <span class="popup-row-val">${fmtNum(affordable)}</span>
+          </div>
+          <div class="popup-row">
+            <span class="popup-row-label">Option</span>
+            <span class="popup-row-val">${p.reported_affordability_option || '—'}</span>
+          </div>
+        </div>`,
+        { maxWidth: 260 }
+      );
+
+      contextLayer.addLayer(marker);
+    });
+
+    document.getElementById('stat-context').textContent = fmtNum(filtered.length);
+    document.getElementById('stat-units').textContent = totalUnits >= 1000
+      ? (totalUnits / 1000).toFixed(1) + 'k'
+      : fmtNum(totalUnits);
+  }
+
+  // ── Data fetch ───────────────────────────────────────
+  async function fetchData() {
+    try {
+      const PAGE = 1000;
+      let offset = 0, all = [];
+
+      while (true) {
+        const url = `https://data.cityofnewyork.us/resource/pq4c-wbq4.json?$limit=${PAGE}&$offset=${offset}&$order=:id`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const page = await res.json();
+        all = all.concat(page);
+        if (page.length < PAGE) break;
+        offset += PAGE;
+      }
+
+      allProjects = all.filter(p => {
+        const lat = parseFloat(p.latitude);
+        const lng = parseFloat(p.longitude);
+        return !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0);
+      });
+
+      document.getElementById('loading').style.display = 'none';
+      renderContext();
+      renderCandidates();
+    } catch (err) {
+      document.getElementById('loading').textContent = 'Error loading data — please refresh.';
+      console.error('Fetch error:', err);
+    }
+  }
+
+  // ── Listeners ─────────────────────────────────────────
+  document.getElementById('fBorough').addEventListener('change', renderContext);
+
+  document.getElementById('toggleCandidates').addEventListener('change', function() {
+    if (this.checked) {
+      map.addLayer(candidateLayer);
+    } else {
+      map.removeLayer(candidateLayer);
+    }
+  });
+
+  fetchData();
+</script>
+</body>
+</html>
